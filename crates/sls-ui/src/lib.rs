@@ -16,12 +16,23 @@ use tokio::sync::watch;
 /// (wired to Android Activity orientation and iOS UIWindowScene geometry update).
 pub type OrientationCallback = Arc<dyn Fn(Orientation) + Send + Sync>;
 
+/// Which numeric/IP field is currently being edited via the built-in touch keypad.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveKeypadField {
+    None,
+    ReceiverIp,
+    ReceiverPort,
+    ReceiverCode,
+    SettingsIp,
+}
+
 pub struct ScreenLocalShareApp {
     rt: tokio::runtime::Runtime,
     role: AppRole,
     show_settings: bool,
     settings: AppSettings,
     status_notice: Option<String>,
+    active_keypad: ActiveKeypadField,
 
     // Sender state
     local_lan_ip: String,
@@ -72,6 +83,7 @@ impl ScreenLocalShareApp {
             show_settings: false,
             settings,
             status_notice: None,
+            active_keypad: ActiveKeypadField::None,
             local_lan_ip: detect_local_lan_ip(),
             capture_targets,
             selected_target_idx: 0,
@@ -427,27 +439,56 @@ impl ScreenLocalShareApp {
         ui.group(|ui| {
             ui.strong("Connect to Sender");
             egui::Grid::new("receiver_connect_grid")
-                .num_columns(2)
-                .spacing([10.0, 6.0])
+                .num_columns(3)
+                .spacing([8.0, 6.0])
                 .show(ui, |ui| {
                     ui.label("Sender IP:");
-                    ui.text_edit_singleline(&mut self.input_ip);
+                    let ip_resp = ui.text_edit_singleline(&mut self.input_ip);
+                    if ip_resp.gained_focus() || ip_resp.clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverIp;
+                    }
+                    if ui.button("Keypad").clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverIp;
+                    }
                     ui.end_row();
 
                     ui.label("Control Port:");
-                    ui.text_edit_singleline(&mut self.input_port);
+                    let port_resp = ui.text_edit_singleline(&mut self.input_port);
+                    if port_resp.gained_focus() || port_resp.clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverPort;
+                    }
+                    if ui.button("Keypad").clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverPort;
+                    }
                     ui.end_row();
 
                     ui.label("4-Digit Code:");
-                    ui.text_edit_singleline(&mut self.input_code);
+                    let code_resp = ui.text_edit_singleline(&mut self.input_code);
+                    if code_resp.gained_focus() || code_resp.clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverCode;
+                    }
+                    if ui.button("Keypad").clicked() {
+                        self.active_keypad = ActiveKeypadField::ReceiverCode;
+                    }
                     ui.end_row();
                 });
 
+            if matches!(
+                self.active_keypad,
+                ActiveKeypadField::ReceiverIp
+                    | ActiveKeypadField::ReceiverPort
+                    | ActiveKeypadField::ReceiverCode
+            ) {
+                ui.add_space(6.0);
+                self.draw_touch_keypad(ui);
+            }
+
             ui.add_space(6.0);
             if ui
-                .add_sized([180.0, 36.0], egui::Button::new("Connect"))
+                .add_sized([180.0, 40.0], egui::Button::new("Connect"))
                 .clicked()
             {
+                self.active_keypad = ActiveKeypadField::None;
                 if let Some(prev) = self.receiver_handle.take() {
                     prev.cancel();
                 }
@@ -678,7 +719,15 @@ impl ScreenLocalShareApp {
                 .spacing([14.0, 8.0])
                 .show(ui, |ui| {
                     ui.label("Manual Sender IP:");
-                    ui.text_edit_singleline(&mut self.settings.manual_sender_ip);
+                    ui.horizontal(|ui| {
+                        let resp = ui.text_edit_singleline(&mut self.settings.manual_sender_ip);
+                        if resp.gained_focus() || resp.clicked() {
+                            self.active_keypad = ActiveKeypadField::SettingsIp;
+                        }
+                        if ui.button("Keypad").clicked() {
+                            self.active_keypad = ActiveKeypadField::SettingsIp;
+                        }
+                    });
                     ui.end_row();
 
                     ui.label("Control TCP Port:");
@@ -777,9 +826,17 @@ impl ScreenLocalShareApp {
                     ui.end_row();
                 });
 
+            if self.active_keypad == ActiveKeypadField::SettingsIp {
+                ui.add_space(8.0);
+                self.draw_touch_keypad(ui);
+            }
+
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 if ui.button("Save Settings").clicked() {
+                    self.input_ip = self.settings.manual_sender_ip.clone();
+                    self.input_port = self.settings.control_port.to_string();
+                    self.active_keypad = ActiveKeypadField::None;
                     match self.settings.save() {
                         Ok(()) => self.status_notice = Some("Settings saved.".to_string()),
                         Err(e) => self.status_notice = Some(format!("Save failed: {e}")),
@@ -791,6 +848,7 @@ impl ScreenLocalShareApp {
                     self.status_notice = Some("Settings reset to defaults.".to_string());
                 }
                 if ui.button("Close Settings").clicked() {
+                    self.active_keypad = ActiveKeypadField::None;
                     self.show_settings = false;
                 }
             });
@@ -800,6 +858,78 @@ impl ScreenLocalShareApp {
                 ui.label(notice);
             }
         });
+    }
+
+    fn draw_touch_keypad(&mut self, ui: &mut egui::Ui) {
+        let (label, allow_dot, max_len) = match self.active_keypad {
+            ActiveKeypadField::ReceiverIp => ("Editing Sender IP", true, 45),
+            ActiveKeypadField::ReceiverPort => ("Editing Control Port", false, 5),
+            ActiveKeypadField::ReceiverCode => ("Editing 4-Digit Code", false, 4),
+            ActiveKeypadField::SettingsIp => ("Editing Manual Sender IP", true, 45),
+            ActiveKeypadField::None => return,
+        };
+
+        let target: &mut String = match self.active_keypad {
+            ActiveKeypadField::ReceiverIp => &mut self.input_ip,
+            ActiveKeypadField::ReceiverPort => &mut self.input_port,
+            ActiveKeypadField::ReceiverCode => &mut self.input_code,
+            ActiveKeypadField::SettingsIp => &mut self.settings.manual_sender_ip,
+            ActiveKeypadField::None => return,
+        };
+
+        let mut close_keypad = false;
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.strong(label);
+                ui.separator();
+                ui.monospace(target.as_str());
+            });
+            ui.add_space(4.0);
+            let btn_size = egui::vec2(58.0, 42.0);
+            for row in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"]] {
+                ui.horizontal(|ui| {
+                    for key in row {
+                        if ui.add_sized(btn_size, egui::Button::new(key)).clicked()
+                            && target.len() < max_len
+                        {
+                            target.push_str(key);
+                        }
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                if allow_dot {
+                    if ui.add_sized(btn_size, egui::Button::new(".")).clicked()
+                        && target.len() < max_len
+                    {
+                        target.push('.');
+                    }
+                } else if ui.add_sized(btn_size, egui::Button::new("Clear")).clicked() {
+                    target.clear();
+                }
+
+                if ui.add_sized(btn_size, egui::Button::new("0")).clicked()
+                    && target.len() < max_len
+                {
+                    target.push('0');
+                }
+                if ui.add_sized(btn_size, egui::Button::new("Del")).clicked() {
+                    target.pop();
+                }
+            });
+            ui.horizontal(|ui| {
+                if allow_dot && ui.add_sized([88.0, 36.0], egui::Button::new("Clear")).clicked() {
+                    target.clear();
+                }
+                if ui.add_sized([88.0, 36.0], egui::Button::new("Done")).clicked() {
+                    close_keypad = true;
+                }
+            });
+        });
+
+        if close_keypad {
+            self.active_keypad = ActiveKeypadField::None;
+        }
     }
 }
 

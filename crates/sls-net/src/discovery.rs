@@ -32,14 +32,31 @@ pub struct DiscoveredHost {
 }
 
 /// Periodically broadcasts a `DiscoveryBeacon` on the LAN until `shutdown` triggers.
+///
+/// Binds to the detected local LAN IP (when IPv4) so Windows with multiple
+/// virtual adapters (WSL, Docker, VPN) still broadcasts on the real Wi-Fi/Ethernet
+/// interface, and sends to both `255.255.255.255` and the `/24` subnet broadcast.
 pub async fn run_discovery_announcer(
     beacon: DiscoveryBeacon,
     discovery_port: u16,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let Ok(socket) = UdpSocket::bind("0.0.0.0:0").await else {
-        warn!("Failed to bind UDP socket for discovery announcer");
-        return;
+    let local_ip_str = detect_local_lan_ip();
+    let bind_addr = if local_ip_str != "127.0.0.1" {
+        format!("{local_ip_str}:0")
+    } else {
+        "0.0.0.0:0".to_string()
+    };
+
+    let socket = match UdpSocket::bind(&bind_addr).await {
+        Ok(s) => s,
+        Err(_) => match UdpSocket::bind("0.0.0.0:0").await {
+            Ok(s) => s,
+            Err(_) => {
+                warn!("Failed to bind UDP socket for discovery announcer");
+                return;
+            }
+        },
     };
     if let Err(e) = socket.set_broadcast(true) {
         warn!(error = %e, "Failed to enable UDP broadcast on announcer socket");
@@ -48,14 +65,25 @@ pub async fn run_discovery_announcer(
     let Ok(payload) = beacon.encode() else {
         return;
     };
-    let broadcast_addr = SocketAddr::from(([255, 255, 255, 255], discovery_port));
+
+    let mut targets = vec![SocketAddr::from(([255, 255, 255, 255], discovery_port))];
+    if let Ok(IpAddr::V4(v4)) = local_ip_str.parse::<IpAddr>() {
+        let oct = v4.octets();
+        let subnet_bcast = SocketAddr::from(([oct[0], oct[1], oct[2], 255], discovery_port));
+        if subnet_bcast != targets[0] {
+            targets.push(subnet_bcast);
+        }
+    }
+
     let mut interval = tokio::time::interval(Duration::from_millis(900));
 
     loop {
         tokio::select! {
             _ = interval.tick() => {
-                if let Err(e) = socket.send_to(&payload, broadcast_addr).await {
-                    debug!(error = %e, "Discovery broadcast send error");
+                for dest in &targets {
+                    if let Err(e) = socket.send_to(&payload, dest).await {
+                        debug!(error = %e, %dest, "Discovery broadcast send error");
+                    }
                 }
             }
             _ = shutdown.changed() => {
