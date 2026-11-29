@@ -1,4 +1,4 @@
-name: Multi-Platform Build (Windows, Android, iOS)
+name: Multi-Platform Build (Windows .exe, Android .apk, iOS .ipa)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   windows:
-    name: Windows (Sender + Receiver)
+    name: Windows (.exe — Sender + Receiver)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,23 +35,32 @@ jobs:
             grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc
           fi
-      - name: Upload Windows artifact
+      - name: Upload Windows .exe
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x86_64-screen-local-share
+          name: windows-screen-local-share-exe
           path: target/x86_64-pc-windows-msvc/release/screen-local-share.exe
 
   android:
-    name: Android (Receiver / Client)
+    name: Android (.apk — Receiver / Client)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
       - name: Install cargo-ndk
         run: cargo install cargo-ndk
-      - name: Build Android shared libraries
+      - name: Build Android native libraries
         shell: bash
         run: |
           set +e
@@ -63,40 +72,68 @@ jobs:
             grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc
           fi
-      - name: Upload Android artifacts
+      - name: Build installable Android APK
+        working-directory: platforms/android
+        shell: bash
+        run: |
+          set +e
+          gradle assembleRelease --no-daemon 2>&1 | tee apk.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "^> |^\* What went wrong|e: |FAILURE:" apk.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
+          cp app/build/outputs/apk/release/app-release.apk screen-local-share-android.apk
+      - name: Upload Android .apk
         uses: actions/upload-artifact@v4
         with:
-          name: android-jniLibs
-          path: platforms/android/app/src/main/jniLibs
+          name: android-screen-local-share-apk
+          path: platforms/android/screen-local-share-android.apk
 
   ios:
-    name: iOS (Receiver / Client)
+    name: iOS (.ipa — Receiver / Client)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
-      - name: Build iOS device & simulator static libraries
+          targets: aarch64-apple-ios
+      - name: Build iOS Rust static library
         shell: bash
         run: |
           set +e
-          cargo build --color=never --release -p sls-mobile --target aarch64-apple-ios 2>&1 | tee build1.log
-          rc1=${PIPESTATUS[0]}
-          if [ $rc1 -ne 0 ]; then
-            grep -E "error|-->" build1.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
-            exit $rc1
+          cargo build --color=never --release -p sls-mobile --target aarch64-apple-ios 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
           fi
-          cargo build --color=never --release -p sls-mobile --target aarch64-apple-ios-sim 2>&1 | tee build2.log
-          rc2=${PIPESTATUS[0]}
-          if [ $rc2 -ne 0 ]; then
-            grep -E "error|-->" build2.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
-            exit $rc2
+      - name: Package installable iOS .ipa
+        working-directory: platforms/ios
+        shell: bash
+        run: |
+          set +e
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild \
+            -project ScreenLocalShare.xcodeproj \
+            -scheme ScreenLocalShare \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee ios.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error:|Undefined symbols|ld:" ios.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
           fi
-      - name: Upload iOS artifacts
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/ScreenLocalShare.app Payload/
+          zip -r -q ScreenLocalShare.ipa Payload
+      - name: Upload iOS .ipa
         uses: actions/upload-artifact@v4
         with:
-          name: ios-staticlibs
-          path: |
-            target/aarch64-apple-ios/release/libsls_mobile.a
-            target/aarch64-apple-ios-sim/release/libsls_mobile.a
+          name: ios-screen-local-share-ipa
+          path: platforms/ios/ScreenLocalShare.ipa

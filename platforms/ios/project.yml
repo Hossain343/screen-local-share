@@ -1,0 +1,31 @@
+name: ScreenLocalShare
+options:
+  bundleIdPrefix: io.screenlocalshare
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  ScreenLocalShare:
+    type: application
+    platform: iOS
+    sources:
+      - path: AppDelegate.swift
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.screenlocalshare.ios
+        SWIFT_OBJC_BRIDGING_HEADER: sls_mobile.h
+        LIBRARY_SEARCH_PATHS:
+          - "$(PROJECT_DIR)/../../target/aarch64-apple-ios/release"
+        OTHER_LDFLAGS:
+          - "-lsls_mobile"
+          - "-framework Metal"
+          - "-framework QuartzCore"
+          - "-framework UIKit"
+          - "-framework Foundation"
+          - "-framework CoreGraphics"
+          - "-framework CoreVideo"
+          - "-framework CoreFoundation"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
