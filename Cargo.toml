@@ -37,8 +37,8 @@ directories = "5.0"
 jpeg-encoder = "0.6"
 zune-jpeg = "0.4"
 
-# UI (cross-platform GPU-accelerated immediate mode UI)
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow"] }
+# UI (cross-platform GPU-accelerated immediate mode UI: DX12/Vulkan on Windows, Vulkan/GLES on Android, Metal on iOS)
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "wgpu"] }
 egui = "0.29"
 
 # Utilities & logging
