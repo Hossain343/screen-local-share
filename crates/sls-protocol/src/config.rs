@@ -45,8 +45,8 @@ impl Orientation {
 
     pub fn label(self) -> &'static str {
         match self {
-            Orientation::Portrait => "Portrait (عمودی)",
-            Orientation::Landscape => "Landscape (افقی)",
+            Orientation::Portrait => "Portrait",
+            Orientation::Landscape => "Landscape",
         }
     }
 }

@@ -357,6 +357,16 @@ impl ReceiverHandle {
             }
 
             video_task.abort();
+            if !*cancel_rx.borrow() {
+                set_state(
+                    &state_bg,
+                    ConnectionState::Failed {
+                        reason: "Disconnected from Sender (session ended or network lost)"
+                            .to_string(),
+                        was_auto_reconnect: false,
+                    },
+                );
+            }
             debug!("Receiver session ended");
         });
 

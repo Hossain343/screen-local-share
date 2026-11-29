@@ -7,6 +7,18 @@ use tokio::net::UdpSocket;
 use tokio::sync::watch;
 use tracing::{debug, warn};
 
+/// Detects the machine's primary local LAN IPv4 address without sending any packets.
+pub fn detect_local_lan_ip() -> String {
+    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+        if sock.connect("8.8.8.8:80").is_ok() {
+            if let Ok(addr) = sock.local_addr() {
+                return addr.ip().to_string();
+            }
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
 /// A Sender discovered on the local network via UDP broadcast.
 #[derive(Debug, Clone)]
 pub struct DiscoveredHost {
