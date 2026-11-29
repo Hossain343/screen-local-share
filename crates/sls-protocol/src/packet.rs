@@ -8,7 +8,7 @@ use thiserror::Error;
 pub const VIDEO_PACKET_MAGIC: [u8; 2] = [0x53, 0x4C]; // "SL"
 
 /// Fixed header size for each UDP video fragment.
-pub const VIDEO_HEADER_SIZE: usize = 18;
+pub const VIDEO_HEADER_SIZE: usize = 20;
 
 /// Safe LAN UDP payload size per fragment (well below 1500-byte Ethernet MTU).
 pub const MAX_UDP_CHUNK_PAYLOAD: usize = 1200;

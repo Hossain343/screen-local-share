@@ -71,8 +71,12 @@ pub fn android_main(app: android_activity::AndroidApp) {
         }
     });
 
+    use winit::platform::android::EventLoopBuilderExtAndroid;
+
     let mut options = eframe::NativeOptions::default();
-    options.android_app = Some(app);
+    options.event_loop_builder = Some(Box::new(move |builder| {
+        builder.with_android_app(app);
+    }));
 
     let _ = eframe::run_native(
         "Screen Local Share",
