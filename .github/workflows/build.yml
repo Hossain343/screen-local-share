@@ -80,7 +80,7 @@ jobs:
           gradle assembleRelease --no-daemon 2>&1 | tee apk.log
           rc=${PIPESTATUS[0]}
           if [ $rc -ne 0 ]; then
-            grep -E "ERROR|FAILURE|Exception|error:" apk.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            grep -E "^> |^\* What went wrong|e: |FAILURE:" apk.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc
           fi
           cp app/build/outputs/apk/release/app-release.apk screen-local-share-android.apk
