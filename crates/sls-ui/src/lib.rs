@@ -1,7 +1,8 @@
 use eframe::egui;
 use sls_capture::{list_capture_targets, CaptureTarget};
 use sls_net::{
-    run_discovery_listener, ConnectionState, DiscoveredHost, ReceiverHandle, SenderHandle,
+    detect_local_lan_ip, run_discovery_listener, ConnectionState, DiscoveredHost, ReceiverHandle,
+    SenderHandle,
 };
 use sls_protocol::{
     AppRole, AppSettings, MouseButton, Orientation, PairingPolicy, RemoteInputEvent,
@@ -23,6 +24,7 @@ pub struct ScreenLocalShareApp {
     status_notice: Option<String>,
 
     // Sender state
+    local_lan_ip: String,
     capture_targets: Vec<CaptureTarget>,
     selected_target_idx: usize,
     sender_handle: Option<SenderHandle>,
@@ -70,6 +72,7 @@ impl ScreenLocalShareApp {
             show_settings: false,
             settings,
             status_notice: None,
+            local_lan_ip: detect_local_lan_ip(),
             capture_targets,
             selected_target_idx: 0,
             sender_handle: None,
@@ -173,13 +176,13 @@ impl ScreenLocalShareApp {
                 ui.separator();
 
                 if ui
-                    .selectable_label(self.role == AppRole::Sender, "Sender (ارسال‌کننده)")
+                    .selectable_label(self.role == AppRole::Sender, "Sender")
                     .clicked()
                 {
                     self.switch_role(AppRole::Sender);
                 }
                 if ui
-                    .selectable_label(self.role == AppRole::Receiver, "Receiver (دریافت‌کننده)")
+                    .selectable_label(self.role == AppRole::Receiver, "Receiver")
                     .clicked()
                 {
                     self.switch_role(AppRole::Receiver);
@@ -207,20 +210,20 @@ impl ScreenLocalShareApp {
     fn draw_role_selection(&mut self, ui: &mut egui::Ui) {
         ui.vertical_centered(|ui| {
             ui.add_space(32.0);
-            ui.heading("Select Mode / انتخاب حالت");
+            ui.heading("Select Mode");
             ui.add_space(8.0);
             ui.label("Ultra-low-latency LAN window sharing & remote input control (zero cloud).");
             ui.add_space(24.0);
 
             if ui
-                .add_sized([280.0, 56.0], egui::Button::new("Sender (ارسال‌کننده)\nShare a window & accept remote input"))
+                .add_sized([280.0, 56.0], egui::Button::new("Sender\nShare a window & accept remote input"))
                 .clicked()
             {
                 self.switch_role(AppRole::Sender);
             }
             ui.add_space(12.0);
             if ui
-                .add_sized([280.0, 56.0], egui::Button::new("Receiver (دریافت‌کننده)\nConnect with 4-digit code & control"))
+                .add_sized([280.0, 56.0], egui::Button::new("Receiver\nConnect with 4-digit code & control"))
                 .clicked()
             {
                 self.switch_role(AppRole::Receiver);
@@ -233,7 +236,7 @@ impl ScreenLocalShareApp {
     }
 
     fn draw_sender_view(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Sender Mode (ارسال‌کننده)");
+        ui.heading("Sender Mode");
         ui.add_space(8.0);
 
         let is_running = self
@@ -300,9 +303,10 @@ impl ScreenLocalShareApp {
                     );
                 });
                 ui.label(format!(
-                    "Sharing: {} | Control TCP: {} | Video UDP: {}",
-                    snap.target_title, snap.control_port, snap.video_port
+                    "LAN IP: {} | Control TCP: {} | Video UDP: {}",
+                    self.local_lan_ip, snap.control_port, snap.video_port
                 ));
+                ui.label(format!("Sharing: {}", snap.target_title));
                 ui.label(format!(
                     "Live Stream: {:.1} FPS | {} kbps | Connected Clients: {}/{}",
                     snap.current_fps,
@@ -357,7 +361,7 @@ impl ScreenLocalShareApp {
             return;
         }
 
-        ui.heading("Receiver Mode (دریافت‌کننده)");
+        ui.heading("Receiver Mode");
         ui.add_space(6.0);
 
         // Explicit Auto-Reconnect / Connecting status banner with immediate Cancel button
@@ -372,7 +376,7 @@ impl ScreenLocalShareApp {
                         ),
                     );
                     if ui
-                        .button("Cancel Auto-Reconnect & Enter New Code (لغو)")
+                        .button("Cancel Auto-Reconnect & Enter New Code")
                         .clicked()
                     {
                         if let Some(h) = self.receiver_handle.take() {
@@ -386,7 +390,7 @@ impl ScreenLocalShareApp {
             | ConnectionState::Authenticating { target } => {
                 ui.group(|ui| {
                     ui.label(format!("Connecting / Handshaking with {target}..."));
-                    if ui.button("Cancel (لغو)").clicked() {
+                    if ui.button("Cancel").clicked() {
                         if let Some(h) = self.receiver_handle.take() {
                             h.cancel();
                         }
@@ -524,6 +528,8 @@ impl ScreenLocalShareApp {
                 if let Some(h) = self.receiver_handle.take() {
                     h.cancel();
                 }
+                self.video_texture = None;
+                self.last_rendered_frame_id = 0;
                 return;
             }
             ui.separator();

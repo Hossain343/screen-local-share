@@ -176,18 +176,37 @@ pub fn capture_frame(target: &CaptureTarget) -> Result<CapturedFrame, CaptureErr
             return Err(CaptureError::Backend("GetDIBits returned 0 lines".to_string()));
         }
 
-        // Convert BGRA -> tightly packed RGB24.
-        let pixel_count = (width as usize) * (height as usize);
-        let mut rgb = Vec::with_capacity(pixel_count * 3);
-        for px in bgra.chunks_exact(4) {
-            rgb.push(px[2]); // R
-            rgb.push(px[1]); // G
-            rgb.push(px[0]); // B
-        }
+        // Convert BGRA -> tightly packed RGB24, downscaling 2x if width > 1280
+        // to keep UDP packet bursts small and end-to-end LAN latency ultra-low.
+        let src_w = width as usize;
+        let src_h = height as usize;
+        let (out_w, out_h, rgb) = if src_w > 1280 && src_h >= 2 {
+            let dw = src_w / 2;
+            let dh = src_h / 2;
+            let mut out = Vec::with_capacity(dw * dh * 3);
+            for y in 0..dh {
+                let row_offset = (y * 2) * src_w * 4;
+                for x in 0..dw {
+                    let idx = row_offset + (x * 2) * 4;
+                    out.push(bgra[idx + 2]); // R
+                    out.push(bgra[idx + 1]); // G
+                    out.push(bgra[idx]); // B
+                }
+            }
+            (dw as u16, dh as u16, out)
+        } else {
+            let mut out = Vec::with_capacity(src_w * src_h * 3);
+            for px in bgra.chunks_exact(4) {
+                out.push(px[2]); // R
+                out.push(px[1]); // G
+                out.push(px[0]); // B
+            }
+            (width as u16, height as u16, out)
+        };
 
         Ok(CapturedFrame {
-            width: width as u16,
-            height: height as u16,
+            width: out_w,
+            height: out_h,
             rgb,
         })
     }
