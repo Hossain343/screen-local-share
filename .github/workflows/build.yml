@@ -1,0 +1,102 @@
+name: Multi-Platform Build (Windows, Android, iOS)
+
+on:
+  push:
+    branches: [ main, "arena/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  windows:
+    name: Windows (Sender + Receiver)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Run protocol tests
+        shell: bash
+        run: |
+          set +e
+          cargo test --color=never -p sls-protocol 2>&1 | tee test.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error|-->|FAILED" test.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
+      - name: Build Windows release binary
+        shell: bash
+        run: |
+          set +e
+          cargo build --color=never --release -p sls-desktop --target x86_64-pc-windows-msvc 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-screen-local-share
+          path: target/x86_64-pc-windows-msvc/release/screen-local-share.exe
+
+  android:
+    name: Android (Receiver / Client)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+      - name: Build Android shared libraries
+        shell: bash
+        run: |
+          set +e
+          cargo ndk -t arm64-v8a -t x86_64 \
+            -o platforms/android/app/src/main/jniLibs \
+            build --color=never --release -p sls-mobile 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-jniLibs
+          path: platforms/android/app/src/main/jniLibs
+
+  ios:
+    name: iOS (Receiver / Client)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Build iOS device & simulator static libraries
+        shell: bash
+        run: |
+          set +e
+          cargo build --color=never --release -p sls-mobile --target aarch64-apple-ios 2>&1 | tee build1.log
+          rc1=${PIPESTATUS[0]}
+          if [ $rc1 -ne 0 ]; then
+            grep -E "error|-->" build1.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc1
+          fi
+          cargo build --color=never --release -p sls-mobile --target aarch64-apple-ios-sim 2>&1 | tee build2.log
+          rc2=${PIPESTATUS[0]}
+          if [ $rc2 -ne 0 ]; then
+            grep -E "error|-->" build2.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc2
+          fi
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-staticlibs
+          path: |
+            target/aarch64-apple-ios/release/libsls_mobile.a
+            target/aarch64-apple-ios-sim/release/libsls_mobile.a

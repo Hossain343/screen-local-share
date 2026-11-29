@@ -1,0 +1,15 @@
+[package]
+name = "sls-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "screen-local-share"
+path = "src/main.rs"
+
+[dependencies]
+sls-ui.workspace = true
+eframe.workspace = true
+egui.workspace = true
+tracing-subscriber.workspace = true
