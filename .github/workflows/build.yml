@@ -16,9 +16,25 @@ jobs:
         with:
           targets: x86_64-pc-windows-msvc
       - name: Run protocol tests
-        run: cargo test -p sls-protocol
+        shell: bash
+        run: |
+          set +e
+          cargo test -p sls-protocol 2>&1 | tee test.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            tail -n 40 test.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
       - name: Build Windows release binary
-        run: cargo build --release -p sls-desktop --target x86_64-pc-windows-msvc
+        shell: bash
+        run: |
+          set +e
+          cargo build --release -p sls-desktop --target x86_64-pc-windows-msvc 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            tail -n 40 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
 
   android:
     name: Android (Receiver / Client)
@@ -31,10 +47,17 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk
       - name: Build Android shared libraries
+        shell: bash
         run: |
+          set +e
           cargo ndk -t arm64-v8a -t x86_64 \
             -o platforms/android/app/src/main/jniLibs \
-            build --release -p sls-mobile
+            build --release -p sls-mobile 2>&1 | tee build.log
+          rc=${PIPESTATUS[0]}
+          if [ $rc -ne 0 ]; then
+            tail -n 40 build.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc
+          fi
 
   ios:
     name: iOS (Receiver / Client)
@@ -45,6 +68,18 @@ jobs:
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - name: Build iOS device & simulator static libraries
+        shell: bash
         run: |
-          cargo build --release -p sls-mobile --target aarch64-apple-ios
-          cargo build --release -p sls-mobile --target aarch64-apple-ios-sim
+          set +e
+          cargo build --release -p sls-mobile --target aarch64-apple-ios 2>&1 | tee build1.log
+          rc1=${PIPESTATUS[0]}
+          if [ $rc1 -ne 0 ]; then
+            tail -n 40 build1.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc1
+          fi
+          cargo build --release -p sls-mobile --target aarch64-apple-ios-sim 2>&1 | tee build2.log
+          rc2=${PIPESTATUS[0]}
+          if [ $rc2 -ne 0 ]; then
+            tail -n 40 build2.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit $rc2
+          fi
