@@ -35,6 +35,11 @@ jobs:
             grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc
           fi
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-screen-local-share
+          path: target/x86_64-pc-windows-msvc/release/screen-local-share.exe
 
   android:
     name: Android (Receiver / Client)
@@ -58,6 +63,11 @@ jobs:
             grep -E "error|-->" build.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc
           fi
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-jniLibs
+          path: platforms/android/app/src/main/jniLibs
 
   ios:
     name: iOS (Receiver / Client)
@@ -83,3 +93,10 @@ jobs:
             grep -E "error|-->" build2.log | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
             exit $rc2
           fi
+      - name: Upload iOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-staticlibs
+          path: |
+            target/aarch64-apple-ios/release/libsls_mobile.a
+            target/aarch64-apple-ios-sim/release/libsls_mobile.a

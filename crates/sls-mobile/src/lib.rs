@@ -44,8 +44,8 @@ pub extern "C" fn sls_ios_main() {
 pub fn android_main(app: android_activity::AndroidApp) {
     let _ = tracing_subscriber::fmt().try_init();
 
-    let vm_ptr = app.vm_as_ptr();
-    let activity_ptr = app.activity_as_ptr();
+    let vm_ptr = app.vm_as_ptr() as usize;
+    let activity_ptr = app.activity_as_ptr() as usize;
 
     let orient_cb: OrientationCallback = Arc::new(move |orientation: Orientation| {
         // Call `Activity.setRequestedOrientation(int)` via JNI:
@@ -55,9 +55,9 @@ pub fn android_main(app: android_activity::AndroidApp) {
             Orientation::Landscape => 0i32,
         };
         unsafe {
-            if let Ok(vm) = jni::JavaVM::from_raw(vm_ptr.cast()) {
+            if let Ok(vm) = jni::JavaVM::from_raw(vm_ptr as *mut jni::sys::JavaVM) {
                 if let Ok(mut env) = vm.attach_current_thread() {
-                    let activity = jni::objects::JObject::from_raw(activity_ptr.cast());
+                    let activity = jni::objects::JObject::from_raw(activity_ptr as jni::sys::jobject);
                     let _ = env.call_method(
                         &activity,
                         "setRequestedOrientation",
