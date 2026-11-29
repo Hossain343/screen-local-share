@@ -1,0 +1,50 @@
+name: Multi-Platform Build (Windows, Android, iOS)
+
+on:
+  push:
+    branches: [ main, "arena/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  windows:
+    name: Windows (Sender + Receiver)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Run protocol tests
+        run: cargo test -p sls-protocol
+      - name: Build Windows release binary
+        run: cargo build --release -p sls-desktop --target x86_64-pc-windows-msvc
+
+  android:
+    name: Android (Receiver / Client)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+      - name: Build Android shared libraries
+        run: |
+          cargo ndk -t arm64-v8a -t x86_64 \
+            -o platforms/android/app/src/main/jniLibs \
+            build --release -p sls-mobile
+
+  ios:
+    name: iOS (Receiver / Client)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Build iOS device & simulator static libraries
+        run: |
+          cargo build --release -p sls-mobile --target aarch64-apple-ios
+          cargo build --release -p sls-mobile --target aarch64-apple-ios-sim

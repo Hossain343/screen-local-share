@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sls-protocol",
+    "crates/sls-net",
+    "crates/sls-capture",
+    "crates/sls-ui",
+    "crates/sls-desktop",
+    "crates/sls-mobile",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Screen Local Share Contributors"]
+repository = "https://github.com/Hossain343/screen-local-share"
+
+[workspace.dependencies]
+# Internal crates
+sls-protocol = { path = "crates/sls-protocol" }
+sls-net = { path = "crates/sls-net" }
+sls-capture = { path = "crates/sls-capture" }
+sls-ui = { path = "crates/sls-ui" }
+
+# Async & networking
+tokio = { version = "1.40", features = ["rt-multi-thread", "net", "sync", "time", "io-util", "macros"] }
+bytes = "1.7"
+
+# Serialization & config
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+bincode = "1.3"
+directories = "5.0"
+
+# Image encoding / decoding (pure Rust for clean cross-compilation to Windows, Android, iOS)
+jpeg-encoder = "0.6"
+zune-jpeg = "0.4"
+
+# UI (cross-platform GPU-accelerated immediate mode UI)
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow"] }
+egui = "0.29"
+
+# Utilities & logging
+thiserror = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rand = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
