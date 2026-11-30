@@ -10,5 +10,6 @@ sls-capture.workspace = true
 tokio.workspace = true
 bytes.workspace = true
 zune-jpeg.workspace = true
+if-addrs = "0.13"
 thiserror.workspace = true
 tracing.workspace = true

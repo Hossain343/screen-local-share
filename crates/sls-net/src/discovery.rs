@@ -1,14 +1,77 @@
 use sls_protocol::DiscoveryBeacon;
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
 use tracing::{debug, warn};
 
-/// Detects the machine's primary local LAN IPv4 address without sending any packets.
+/// Scores an IPv4 interface so real Wi-Fi/Ethernet LAN adapters rank ahead of
+/// VPN tunnels (e.g., `10.x.x.x`, `tun`, `wg`, `utun`) and virtual adapters.
+fn interface_priority(name: &str, ip: Ipv4Addr) -> i32 {
+    let lower = name.to_ascii_lowercase();
+    let mut score = 0;
+
+    let oct = ip.octets();
+    if oct[0] == 192 && oct[1] == 168 {
+        score += 100; // Classic home/office Wi-Fi / LAN router subnet
+    } else if oct[0] == 172 && (16..=31).contains(&oct[1]) {
+        score += 60;
+    } else if oct[0] == 10 {
+        score += 20; // Often VPN or corporate subnet
+    } else if oct[0] == 169 && oct[1] == 254 {
+        score -= 100; // Link-local APIPA
+    }
+
+    for vpn_kw in [
+        "tun", "tap", "wg", "wireguard", "vpn", "utun", "tailscale", "zerotier", "wsl", "docker",
+        "vethernet", "hyper-v", "vbox", "vmware", "virtual", "nordlynx", "sing-box", "nekobox",
+        "clash", "v2ray",
+    ] {
+        if lower.contains(vpn_kw) {
+            score -= 80;
+        }
+    }
+
+    for lan_kw in ["wi-fi", "wifi", "wlan", "ethernet", "en0", "eth0"] {
+        if lower.contains(lan_kw) {
+            score += 40;
+        }
+    }
+
+    score
+}
+
+/// Returns all non-loopback local IPv4 addresses sorted by LAN priority
+/// (real Wi-Fi/Ethernet LAN IPs first, VPN/virtual IPs last).
+pub fn list_local_lan_ips() -> Vec<String> {
+    let mut candidates: Vec<(i32, Ipv4Addr)> = Vec::new();
+    if let Ok(ifaces) = if_addrs::get_if_addrs() {
+        for iface in ifaces {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let IpAddr::V4(v4) = iface.ip() {
+                if !v4.is_loopback() && !v4.is_link_local() && !v4.is_unspecified() {
+                    let score = interface_priority(&iface.name, v4);
+                    if !candidates.iter().any(|(_, ip)| *ip == v4) {
+                        candidates.push((score, v4));
+                    }
+                }
+            }
+        }
+    }
+    candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    candidates.into_iter().map(|(_, ip)| ip.to_string()).collect()
+}
+
+/// Detects the machine's best local LAN IPv4 address (preferring Wi-Fi/Ethernet
+/// over VPN tunnels).
 pub fn detect_local_lan_ip() -> String {
+    if let Some(first) = list_local_lan_ips().into_iter().next() {
+        return first;
+    }
     if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
         if sock.connect("8.8.8.8:80").is_ok() {
             if let Ok(addr) = sock.local_addr() {
@@ -31,48 +94,53 @@ pub struct DiscoveredHost {
     pub last_seen: Instant,
 }
 
-/// Periodically broadcasts a `DiscoveryBeacon` on the LAN until `shutdown` triggers.
-///
-/// Binds to the detected local LAN IP (when IPv4) so Windows with multiple
-/// virtual adapters (WSL, Docker, VPN) still broadcasts on the real Wi-Fi/Ethernet
-/// interface, and sends to both `255.255.255.255` and the `/24` subnet broadcast.
+/// Periodically broadcasts a `DiscoveryBeacon` on ALL local IPv4 interfaces
+/// (both `255.255.255.255` and each interface's `/24` subnet broadcast) so
+/// active VPNs on Windows never prevent LAN discovery on Wi-Fi/Ethernet.
 pub async fn run_discovery_announcer(
     beacon: DiscoveryBeacon,
     discovery_port: u16,
     mut shutdown: watch::Receiver<bool>,
 ) {
-    let local_ip_str = detect_local_lan_ip();
-    let bind_addr = if local_ip_str != "127.0.0.1" {
-        format!("{local_ip_str}:0")
-    } else {
-        "0.0.0.0:0".to_string()
-    };
-
-    let socket = match UdpSocket::bind(&bind_addr).await {
-        Ok(s) => s,
-        Err(_) => match UdpSocket::bind("0.0.0.0:0").await {
-            Ok(s) => s,
-            Err(_) => {
-                warn!("Failed to bind UDP socket for discovery announcer");
-                return;
-            }
-        },
-    };
-    if let Err(e) = socket.set_broadcast(true) {
-        warn!(error = %e, "Failed to enable UDP broadcast on announcer socket");
-        return;
-    }
     let Ok(payload) = beacon.encode() else {
         return;
     };
 
-    let mut targets = vec![SocketAddr::from(([255, 255, 255, 255], discovery_port))];
-    if let Ok(IpAddr::V4(v4)) = local_ip_str.parse::<IpAddr>() {
-        let oct = v4.octets();
-        let subnet_bcast = SocketAddr::from(([oct[0], oct[1], oct[2], 255], discovery_port));
-        if subnet_bcast != targets[0] {
-            targets.push(subnet_bcast);
+    let mut sockets: Vec<(UdpSocket, Vec<SocketAddr>)> = Vec::new();
+    for ip_str in list_local_lan_ips() {
+        if let Ok(IpAddr::V4(v4)) = ip_str.parse::<IpAddr>() {
+            let bind_addr = SocketAddr::new(IpAddr::V4(v4), 0);
+            if let Ok(sock) = UdpSocket::bind(bind_addr).await {
+                if sock.set_broadcast(true).is_ok() {
+                    let oct = v4.octets();
+                    let subnet_bcast =
+                        SocketAddr::from(([oct[0], oct[1], oct[2], 255], discovery_port));
+                    let limited_bcast = SocketAddr::from(([255, 255, 255, 255], discovery_port));
+                    let mut targets = vec![subnet_bcast];
+                    if limited_bcast != subnet_bcast {
+                        targets.push(limited_bcast);
+                    }
+                    sockets.push((sock, targets));
+                }
+            }
         }
+    }
+
+    // Fallback to wildcard socket if interface enumeration returned nothing
+    if sockets.is_empty() {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0").await {
+            if sock.set_broadcast(true).is_ok() {
+                sockets.push((
+                    sock,
+                    vec![SocketAddr::from(([255, 255, 255, 255], discovery_port))],
+                ));
+            }
+        }
+    }
+
+    if sockets.is_empty() {
+        warn!("Failed to bind any UDP socket for discovery announcer");
+        return;
     }
 
     let mut interval = tokio::time::interval(Duration::from_millis(900));
@@ -80,9 +148,11 @@ pub async fn run_discovery_announcer(
     loop {
         tokio::select! {
             _ = interval.tick() => {
-                for dest in &targets {
-                    if let Err(e) = socket.send_to(&payload, dest).await {
-                        debug!(error = %e, %dest, "Discovery broadcast send error");
+                for (sock, targets) in &sockets {
+                    for dest in targets {
+                        if let Err(e) = sock.send_to(&payload, dest).await {
+                            debug!(error = %e, %dest, "Discovery broadcast send error");
+                        }
                     }
                 }
             }

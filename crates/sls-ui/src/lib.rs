@@ -1,8 +1,8 @@
 use eframe::egui;
 use sls_capture::{list_capture_targets, CaptureTarget};
 use sls_net::{
-    detect_local_lan_ip, run_discovery_listener, ConnectionState, DiscoveredHost, ReceiverHandle,
-    SenderHandle,
+    detect_local_lan_ip, list_local_lan_ips, run_discovery_listener, ConnectionState,
+    DiscoveredHost, ReceiverHandle, SenderHandle,
 };
 use sls_protocol::{
     AppRole, AppSettings, MouseButton, Orientation, PairingPolicy, RemoteInputEvent,
@@ -36,6 +36,7 @@ pub struct ScreenLocalShareApp {
 
     // Sender state
     local_lan_ip: String,
+    all_lan_ips: Vec<String>,
     capture_targets: Vec<CaptureTarget>,
     selected_target_idx: usize,
     sender_handle: Option<SenderHandle>,
@@ -85,6 +86,7 @@ impl ScreenLocalShareApp {
             status_notice: None,
             active_keypad: ActiveKeypadField::None,
             local_lan_ip: detect_local_lan_ip(),
+            all_lan_ips: list_local_lan_ips(),
             capture_targets,
             selected_target_idx: 0,
             sender_handle: None,
@@ -183,6 +185,8 @@ impl ScreenLocalShareApp {
 
     fn draw_top_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top_bar").show(ctx, |ui| {
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            ui.add_space(34.0);
             ui.horizontal_wrapped(|ui| {
                 ui.strong("Screen Local Share");
                 ui.separator();
@@ -315,10 +319,19 @@ impl ScreenLocalShareApp {
                     );
                 });
                 ui.label(format!(
-                    "LAN IP: {} | Control TCP: {} | Video UDP: {}",
-                    self.local_lan_ip, snap.control_port, snap.video_port
+                    "Primary LAN IP: {} | Control TCP: {} (enter this port on Receiver)",
+                    self.local_lan_ip, snap.control_port
                 ));
-                ui.label(format!("Sharing: {}", snap.target_title));
+                if self.all_lan_ips.len() > 1 {
+                    ui.label(format!(
+                        "All Local IPs (use 192.168.x.x if VPN is active): {}",
+                        self.all_lan_ips.join(", ")
+                    ));
+                }
+                ui.label(format!(
+                    "Sharing: {} | Video UDP: {}",
+                    snap.target_title, snap.video_port
+                ));
                 ui.label(format!(
                     "Live Stream: {:.1} FPS | {} kbps | Connected Clients: {}/{}",
                     snap.current_fps,
@@ -443,7 +456,9 @@ impl ScreenLocalShareApp {
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
                     ui.label("Sender IP:");
-                    let ip_resp = ui.text_edit_singleline(&mut self.input_ip);
+                    let ip_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.input_ip).desired_width(155.0),
+                    );
                     if ip_resp.gained_focus() || ip_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverIp;
                     }
@@ -452,8 +467,10 @@ impl ScreenLocalShareApp {
                     }
                     ui.end_row();
 
-                    ui.label("Control Port:");
-                    let port_resp = ui.text_edit_singleline(&mut self.input_port);
+                    ui.label("Control Port (45820):");
+                    let port_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.input_port).desired_width(155.0),
+                    );
                     if port_resp.gained_focus() || port_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverPort;
                     }
@@ -463,7 +480,9 @@ impl ScreenLocalShareApp {
                     ui.end_row();
 
                     ui.label("4-Digit Code:");
-                    let code_resp = ui.text_edit_singleline(&mut self.input_code);
+                    let code_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.input_code).desired_width(155.0),
+                    );
                     if code_resp.gained_focus() || code_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverCode;
                     }
