@@ -8,7 +8,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: AppDelegate.swift
+      - path: main.swift
     info:
       path: Info.plist
     settings:
