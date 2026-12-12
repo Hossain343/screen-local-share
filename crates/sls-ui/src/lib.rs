@@ -143,8 +143,7 @@ impl ScreenLocalShareApp {
         self.discovery_shutdown_tx = Some(tx);
         let hosts = Arc::clone(&self.discovered_hosts);
         let port = self.settings.discovery_port;
-        self.rt
-            .spawn(run_discovery_listener(port, hosts, rx));
+        self.rt.spawn(run_discovery_listener(port, hosts, rx));
     }
 
     fn stop_discovery(&mut self) {
@@ -232,14 +231,20 @@ impl ScreenLocalShareApp {
             ui.add_space(24.0);
 
             if ui
-                .add_sized([280.0, 56.0], egui::Button::new("Sender\nShare a window & accept remote input"))
+                .add_sized(
+                    [280.0, 56.0],
+                    egui::Button::new("Sender\nShare a window & accept remote input"),
+                )
                 .clicked()
             {
                 self.switch_role(AppRole::Sender);
             }
             ui.add_space(12.0);
             if ui
-                .add_sized([280.0, 56.0], egui::Button::new("Receiver\nConnect with 4-digit code & control"))
+                .add_sized(
+                    [280.0, 56.0],
+                    egui::Button::new("Receiver\nConnect with 4-digit code & control"),
+                )
                 .clicked()
             {
                 self.switch_role(AppRole::Receiver);
@@ -411,8 +416,7 @@ impl ScreenLocalShareApp {
                 });
                 ui.add_space(8.0);
             }
-            ConnectionState::Connecting { target }
-            | ConnectionState::Authenticating { target } => {
+            ConnectionState::Connecting { target } | ConnectionState::Authenticating { target } => {
                 ui.group(|ui| {
                     ui.label(format!("Connecting / Handshaking with {target}..."));
                     if ui.button("Cancel").clicked() {
@@ -456,9 +460,8 @@ impl ScreenLocalShareApp {
                 .spacing([8.0, 6.0])
                 .show(ui, |ui| {
                     ui.label("Sender IP:");
-                    let ip_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.input_ip).desired_width(155.0),
-                    );
+                    let ip_resp =
+                        ui.add(egui::TextEdit::singleline(&mut self.input_ip).desired_width(155.0));
                     if ip_resp.gained_focus() || ip_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverIp;
                     }
@@ -468,9 +471,8 @@ impl ScreenLocalShareApp {
                     ui.end_row();
 
                     ui.label("Control Port (45820):");
-                    let port_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.input_port).desired_width(155.0),
-                    );
+                    let port_resp = ui
+                        .add(egui::TextEdit::singleline(&mut self.input_port).desired_width(155.0));
                     if port_resp.gained_focus() || port_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverPort;
                     }
@@ -480,9 +482,8 @@ impl ScreenLocalShareApp {
                     ui.end_row();
 
                     ui.label("4-Digit Code:");
-                    let code_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.input_code).desired_width(155.0),
-                    );
+                    let code_resp = ui
+                        .add(egui::TextEdit::singleline(&mut self.input_code).desired_width(155.0));
                     if code_resp.gained_focus() || code_resp.clicked() {
                         self.active_keypad = ActiveKeypadField::ReceiverCode;
                     }
@@ -638,10 +639,8 @@ impl ScreenLocalShareApp {
             let scale = (avail.x / tex_size.x).min(avail.y / tex_size.y).max(0.05);
             let display_size = tex_size * scale;
 
-            let (rect, response) = ui.allocate_exact_size(
-                display_size,
-                egui::Sense::click_and_drag(),
-            );
+            let (rect, response) =
+                ui.allocate_exact_size(display_size, egui::Sense::click_and_drag());
             ui.painter().image(
                 tex.id(),
                 rect,
@@ -750,7 +749,9 @@ impl ScreenLocalShareApp {
                     ui.end_row();
 
                     ui.label("Control TCP Port:");
-                    ui.add(egui::DragValue::new(&mut self.settings.control_port).range(1024..=65535));
+                    ui.add(
+                        egui::DragValue::new(&mut self.settings.control_port).range(1024..=65535),
+                    );
                     ui.end_row();
 
                     ui.label("Video UDP Port:");
@@ -758,7 +759,9 @@ impl ScreenLocalShareApp {
                     ui.end_row();
 
                     ui.label("Discovery UDP Broadcast Port:");
-                    ui.add(egui::DragValue::new(&mut self.settings.discovery_port).range(1024..=65535));
+                    ui.add(
+                        egui::DragValue::new(&mut self.settings.discovery_port).range(1024..=65535),
+                    );
                     ui.end_row();
 
                     ui.label("Enable LAN Broadcast Discovery:");
@@ -937,10 +940,17 @@ impl ScreenLocalShareApp {
                 }
             });
             ui.horizontal(|ui| {
-                if allow_dot && ui.add_sized([88.0, 36.0], egui::Button::new("Clear")).clicked() {
+                if allow_dot
+                    && ui
+                        .add_sized([88.0, 36.0], egui::Button::new("Clear"))
+                        .clicked()
+                {
                     target.clear();
                 }
-                if ui.add_sized([88.0, 36.0], egui::Button::new("Done")).clicked() {
+                if ui
+                    .add_sized([88.0, 36.0], egui::Button::new("Done"))
+                    .clicked()
+                {
                     close_keypad = true;
                 }
             });

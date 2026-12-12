@@ -7,7 +7,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::sync::{mpsc, watch};
-use tracing::{debug, info};
+use tracing::{debug, error, info, warn};
 use zune_jpeg::JpegDecoder;
 
 /// Decoded RGB24 video frame ready for GPU texture upload.
@@ -102,6 +102,7 @@ impl ReceiverHandle {
             let udp_socket = match UdpSocket::bind("0.0.0.0:0").await {
                 Ok(s) => s,
                 Err(e) => {
+                    error!(error = %e, "Receiver UDP socket bind failed");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -142,6 +143,7 @@ impl ReceiverHandle {
             let mut stream = match tcp_connect {
                 Ok(Ok(s)) => s,
                 Ok(Err(e)) => {
+                    error!(error = %e, %addr, "TCP connection failed");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -152,6 +154,7 @@ impl ReceiverHandle {
                     return;
                 }
                 Err(_) => {
+                    warn!(%addr, timeout_ms = timeout.as_millis(), "TCP connection timed out");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -165,6 +168,7 @@ impl ReceiverHandle {
                     return;
                 }
             };
+            info!(%addr, "TCP connection established");
             let _ = stream.set_nodelay(true);
 
             // 3. Handshake & 4-digit pairing code authentication
@@ -182,6 +186,7 @@ impl ReceiverHandle {
                 client_video_udp_port: local_udp_port,
             };
             if let Err(e) = write_control_message(&mut stream, &req).await {
+                error!(error = %e, %addr, "Sending handshake request failed");
                 set_state(
                     &state_bg,
                     ConnectionState::Failed {
@@ -216,6 +221,7 @@ impl ReceiverHandle {
                     reason,
                     ..
                 })) => {
+                    warn!(%addr, reason = ?reason, "Sender rejected handshake");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -226,6 +232,7 @@ impl ReceiverHandle {
                     return;
                 }
                 Ok(Err(e)) => {
+                    error!(error = %e, %addr, "Reading handshake response failed");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -236,6 +243,7 @@ impl ReceiverHandle {
                     return;
                 }
                 Err(_) => {
+                    warn!(%addr, "Handshake response timed out");
                     set_state(
                         &state_bg,
                         ConnectionState::Failed {
@@ -277,7 +285,7 @@ impl ReceiverHandle {
                     control_port,
                 },
             );
-            info!(%addr, local_udp_port, "Receiver connected and streaming");
+            info!(%addr, local_udp_port, video_port, "Handshake accepted; waiting for video packets");
 
             // 4. Spawn UDP video receive + decode task (latest-frame-wins)
             let mut video_cancel = cancel_rx.clone();
@@ -290,11 +298,23 @@ impl ReceiverHandle {
                 loop {
                     tokio::select! {
                         recv_res = udp_socket.recv_from(&mut buf) => {
-                            if let Ok((len, _)) = recv_res {
-                                if let Ok((hdr, payload)) = parse_video_chunk(&buf[..len]) {
+                            if let Err(e) = &recv_res {
+                                error!(error = %e, "Receiver UDP packet read failed");
+                            }
+                            if let Ok((len, peer)) = recv_res {
+                                debug!(%peer, packet_size = len, "Video UDP packet received");
+                                let parsed_chunk = parse_video_chunk(&buf[..len]);
+                                if let Err(e) = &parsed_chunk {
+                                    warn!(error = %e, "Invalid video UDP packet");
+                                }
+                                if let Ok((hdr, payload)) = parsed_chunk {
                                     if let Some(assembled) = assembler.push_chunk(hdr, payload) {
                                         let mut decoder = JpegDecoder::new(&assembled.jpeg_data);
-                                        if let Ok(rgb) = decoder.decode() {
+                                        let decoded = decoder.decode();
+                                        if decoded.is_err() {
+                                            warn!(frame_id = assembled.frame_id, "JPEG frame decoding failed");
+                                        }
+                                        if let Ok(rgb) = decoded {
                                             if let Some(info) = decoder.info() {
                                                 if let Ok(mut slot) = frame_bg.write() {
                                                     *slot = Some(DecodedFrame {

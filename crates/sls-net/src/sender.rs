@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::watch;
-use tracing::{debug, info, warn};
+use tracing::{debug, error, info, warn};
 
 /// Info about a currently connected Receiver client.
 #[derive(Debug, Clone)]
@@ -100,6 +100,7 @@ impl SenderHandle {
                 let listener = match TcpListener::bind(&bind_addr).await {
                     Ok(l) => l,
                     Err(e) => {
+                        error!(error = %e, %bind_addr, "Sender TCP bind failed");
                         if let Ok(mut snap) = snapshot.write() {
                             snap.running = false;
                             snap.last_error = Some(format!("TCP bind {bind_addr} failed: {e}"));
@@ -107,13 +108,14 @@ impl SenderHandle {
                         return;
                     }
                 };
-                info!(%bind_addr, %pairing_code, "Sender TCP control server listening");
+                info!(%bind_addr, "Sender TCP control server listening");
 
                 loop {
                     tokio::select! {
                         accept_res = listener.accept() => {
                             match accept_res {
                                 Ok((stream, peer_addr)) => {
+                                    info!(%peer_addr, "TCP client connected");
                                     let _ = stream.set_nodelay(true);
                                     let clients = Arc::clone(&clients);
                                     let snapshot = Arc::clone(&snapshot);
@@ -163,12 +165,14 @@ impl SenderHandle {
                 let udp_socket = match UdpSocket::bind("0.0.0.0:0").await {
                     Ok(s) => s,
                     Err(e) => {
+                        error!(error = %e, "Sender UDP video socket bind failed");
                         if let Ok(mut snap) = snapshot.write() {
                             snap.last_error = Some(format!("UDP video socket failed: {e}"));
                         }
                         return;
                     }
                 };
+                info!(local_addr = ?udp_socket.local_addr(), "Sender UDP video socket ready");
 
                 let frame_counter = AtomicU32::new(1);
                 let fps = settings.target_fps.clamp(5, 120);
@@ -200,6 +204,12 @@ impl SenderHandle {
                         })
                         .await;
 
+                        match &encoded {
+                            Ok(Err(e)) => error!(error = %e, "Screen capture or JPEG encoding failed"),
+                            Err(e) => error!(error = %e, "Screen capture worker task failed"),
+                            Ok(Ok(_)) => {}
+                        }
+
                         if let Ok(Ok((w, h, jpeg))) = encoded {
                             let frame_id = frame_counter.fetch_add(1, Ordering::Relaxed);
                             let ts_ms = start_instant.elapsed().as_millis() as u32;
@@ -207,7 +217,9 @@ impl SenderHandle {
 
                             for dest in &destinations {
                                 for pkt in &packets {
-                                    let _ = udp_socket.send_to(pkt, dest).await;
+                                    if let Err(e) = udp_socket.send_to(pkt, dest).await {
+                                        error!(error = %e, destination = %dest, "Video UDP send failed");
+                                    }
                                 }
                             }
 
@@ -377,12 +389,15 @@ async fn handle_client_connection(
         window_title: target.title.clone(),
         video_port: settings.video_port,
     };
-    if write_control_message(&mut stream, &accept_resp).await.is_err() {
+    if write_control_message(&mut stream, &accept_resp)
+        .await
+        .is_err()
+    {
         remove_client(client_id, &clients, &snapshot);
         return;
     }
 
-    info!(client_id, %peer_addr, %video_udp_addr, "Receiver client connected");
+    info!(client_id, %peer_addr, %video_udp_addr, "Receiver client connected; handshake accepted");
 
     // Process incoming remote input events & heartbeats concurrently
     loop {

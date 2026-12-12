@@ -57,7 +57,8 @@ pub fn android_main(app: android_activity::AndroidApp) {
         unsafe {
             if let Ok(vm) = jni::JavaVM::from_raw(vm_ptr as *mut jni::sys::JavaVM) {
                 if let Ok(mut env) = vm.attach_current_thread() {
-                    let activity = jni::objects::JObject::from_raw(activity_ptr as jni::sys::jobject);
+                    let activity =
+                        jni::objects::JObject::from_raw(activity_ptr as jni::sys::jobject);
                     let _ = env.call_method(
                         &activity,
                         "setRequestedOrientation",

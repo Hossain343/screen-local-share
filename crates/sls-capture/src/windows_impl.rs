@@ -15,8 +15,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    IsIconic, IsWindow, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
+    EnumWindows, GetSystemMetrics, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IsIconic,
+    IsWindow, IsWindowVisible, SM_CXSCREEN, SM_CYSCREEN,
 };
 
 const PW_RENDERFULLCONTENT: u32 = 0x0000_0002;
@@ -112,29 +112,13 @@ pub fn capture_frame(target: &CaptureTarget) -> Result<CapturedFrame, CaptureErr
                 true
             } else {
                 BitBlt(
-                    hdc_mem,
-                    0,
-                    0,
-                    width,
-                    height,
-                    hdc_screen,
-                    rect.left,
-                    rect.top,
-                    SRCCOPY,
+                    hdc_mem, 0, 0, width, height, hdc_screen, rect.left, rect.top, SRCCOPY,
                 )
                 .is_ok()
             }
         } else {
             BitBlt(
-                hdc_mem,
-                0,
-                0,
-                width,
-                height,
-                hdc_screen,
-                rect.left,
-                rect.top,
-                SRCCOPY,
+                hdc_mem, 0, 0, width, height, hdc_screen, rect.left, rect.top, SRCCOPY,
             )
             .is_ok()
         };
@@ -173,7 +157,9 @@ pub fn capture_frame(target: &CaptureTarget) -> Result<CapturedFrame, CaptureErr
         let _ = ReleaseDC(HWND::default(), hdc_screen);
 
         if lines == 0 {
-            return Err(CaptureError::Backend("GetDIBits returned 0 lines".to_string()));
+            return Err(CaptureError::Backend(
+                "GetDIBits returned 0 lines".to_string(),
+            ));
         }
 
         // Convert BGRA -> tightly packed RGB24, downscaling 2x if width > 1280
@@ -212,13 +198,19 @@ pub fn capture_frame(target: &CaptureTarget) -> Result<CapturedFrame, CaptureErr
     }
 }
 
-fn normalized_to_abs_screen(target: &CaptureTarget, nx: f32, ny: f32) -> Result<(i32, i32), CaptureError> {
+fn normalized_to_abs_screen(
+    target: &CaptureTarget,
+    nx: f32,
+    ny: f32,
+) -> Result<(i32, i32), CaptureError> {
     let rect = target_rect(target)?;
     let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(1) as f64;
     let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(1) as f64;
 
-    let target_x = rect.left as f64 + (nx.clamp(0.0, 1.0) as f64) * ((rect.right - rect.left).max(1) as f64);
-    let target_y = rect.top as f64 + (ny.clamp(0.0, 1.0) as f64) * ((rect.bottom - rect.top).max(1) as f64);
+    let target_x =
+        rect.left as f64 + (nx.clamp(0.0, 1.0) as f64) * ((rect.right - rect.left).max(1) as f64);
+    let target_y =
+        rect.top as f64 + (ny.clamp(0.0, 1.0) as f64) * ((rect.bottom - rect.top).max(1) as f64);
 
     // Win32 SendInput MOUSEEVENTF_ABSOLUTE uses 0..=65535 normalized screen space.
     let abs_x = ((target_x * 65535.0) / screen_w).round() as i32;
@@ -226,7 +218,12 @@ fn normalized_to_abs_screen(target: &CaptureTarget, nx: f32, ny: f32) -> Result<
     Ok((abs_x.clamp(0, 65535), abs_y.clamp(0, 65535)))
 }
 
-fn send_mouse(dx: i32, dy: i32, mouse_data: u32, flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS) {
+fn send_mouse(
+    dx: i32,
+    dy: i32,
+    mouse_data: u32,
+    flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS,
+) {
     let input = INPUT {
         r#type: INPUT_MOUSE,
         Anonymous: INPUT_0 {
@@ -258,7 +255,12 @@ pub fn inject_input(target: &CaptureTarget, event: &RemoteInputEvent) -> Result<
                 MouseButton::Right => MOUSEEVENTF_RIGHTDOWN,
                 MouseButton::Middle => MOUSEEVENTF_MIDDLEDOWN,
             };
-            send_mouse(dx, dy, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | btn_flag);
+            send_mouse(
+                dx,
+                dy,
+                0,
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | btn_flag,
+            );
         }
         RemoteInputEvent::PointerUp { x, y, button } => {
             let (dx, dy) = normalized_to_abs_screen(target, *x, *y)?;
@@ -267,7 +269,12 @@ pub fn inject_input(target: &CaptureTarget, event: &RemoteInputEvent) -> Result<
                 MouseButton::Right => MOUSEEVENTF_RIGHTUP,
                 MouseButton::Middle => MOUSEEVENTF_MIDDLEUP,
             };
-            send_mouse(dx, dy, 0, MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | btn_flag);
+            send_mouse(
+                dx,
+                dy,
+                0,
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | btn_flag,
+            );
         }
         RemoteInputEvent::Scroll {
             x,
@@ -329,7 +336,11 @@ pub fn inject_input(target: &CaptureTarget, event: &RemoteInputEvent) -> Result<
                         ki: KEYBDINPUT {
                             wVk: VIRTUAL_KEY(vk),
                             wScan: 0,
-                            dwFlags: if is_up { KEYEVENTF_KEYUP } else { Default::default() },
+                            dwFlags: if is_up {
+                                KEYEVENTF_KEYUP
+                            } else {
+                                Default::default()
+                            },
                             time: 0,
                             dwExtraInfo: 0,
                         },

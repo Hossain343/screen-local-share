@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::sync::watch;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// Scores an IPv4 interface so real Wi-Fi/Ethernet LAN adapters rank ahead of
 /// VPN tunnels (e.g., `10.x.x.x`, `tun`, `wg`, `utun`) and virtual adapters.
@@ -25,9 +25,26 @@ fn interface_priority(name: &str, ip: Ipv4Addr) -> i32 {
     }
 
     for vpn_kw in [
-        "tun", "tap", "wg", "wireguard", "vpn", "utun", "tailscale", "zerotier", "wsl", "docker",
-        "vethernet", "hyper-v", "vbox", "vmware", "virtual", "nordlynx", "sing-box", "nekobox",
-        "clash", "v2ray",
+        "tun",
+        "tap",
+        "wg",
+        "wireguard",
+        "vpn",
+        "utun",
+        "tailscale",
+        "zerotier",
+        "wsl",
+        "docker",
+        "vethernet",
+        "hyper-v",
+        "vbox",
+        "vmware",
+        "virtual",
+        "nordlynx",
+        "sing-box",
+        "nekobox",
+        "clash",
+        "v2ray",
     ] {
         if lower.contains(vpn_kw) {
             score -= 80;
@@ -63,7 +80,10 @@ pub fn list_local_lan_ips() -> Vec<String> {
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
-    candidates.into_iter().map(|(_, ip)| ip.to_string()).collect()
+    candidates
+        .into_iter()
+        .map(|(_, ip)| ip.to_string())
+        .collect()
 }
 
 /// Detects the machine's best local LAN IPv4 address (preferring Wi-Fi/Ethernet
@@ -103,6 +123,7 @@ pub async fn run_discovery_announcer(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let Ok(payload) = beacon.encode() else {
+        warn!("Could not encode discovery beacon");
         return;
     };
 
@@ -151,7 +172,7 @@ pub async fn run_discovery_announcer(
                 for (sock, targets) in &sockets {
                     for dest in targets {
                         if let Err(e) = sock.send_to(&payload, dest).await {
-                            debug!(error = %e, %dest, "Discovery broadcast send error");
+                            warn!(error = %e, %dest, "Discovery broadcast send error");
                         }
                     }
                 }
@@ -172,10 +193,14 @@ pub async fn run_discovery_listener(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let bind_addr = format!("0.0.0.0:{discovery_port}");
-    let Ok(socket) = UdpSocket::bind(&bind_addr).await else {
-        warn!(%bind_addr, "Failed to bind UDP discovery listener");
-        return;
+    let socket = match UdpSocket::bind(&bind_addr).await {
+        Ok(socket) => socket,
+        Err(e) => {
+            warn!(error = %e, %bind_addr, "Failed to bind UDP discovery listener");
+            return;
+        }
     };
+    info!(%bind_addr, "UDP discovery listener started");
     let mut buf = vec![0u8; 2048];
     let mut prune_tick = tokio::time::interval(Duration::from_secs(2));
 
@@ -184,6 +209,7 @@ pub async fn run_discovery_listener(
             res = socket.recv_from(&mut buf) => {
                 if let Ok((len, src)) = res {
                     if let Ok(beacon) = DiscoveryBeacon::decode(&buf[..len]) {
+                        debug!(%src, host = %beacon.host_name, "Discovery beacon received");
                         let entry = DiscoveredHost {
                             ip: src.ip(),
                             control_port: beacon.control_port,
