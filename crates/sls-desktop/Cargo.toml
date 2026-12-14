@@ -11,6 +11,6 @@ path = "src/main.rs"
 [dependencies]
 sls-ui.workspace = true
 eframe.workspace = true
-equi.workspace = true
+egui.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
