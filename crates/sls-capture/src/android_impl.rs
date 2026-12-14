@@ -1,3 +1,4 @@
+use jni::objects::{GlobalRef, JClass, JValue};
 use crate::{CaptureError, CaptureTarget, CapturedFrame};
 use jni::{
     objects::{GlobalRef, JValue},
@@ -91,15 +92,11 @@ fn call_accessibility(method: &str, signature: &str, args: &[JValue]) -> Result<
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| CaptureError::Backend(e.to_string()))?;
-    let class = ACCESSIBILITY_CLASS.get().ok_or_else(|| {
-        CaptureError::Backend(
-            "Accessibility JNI class has not been cached yet; wait for the first screen frame"
-                .into(),
-        )
-    })?;
-    env.call_static_method(class.as_obj(), method, signature, args)
-        .map_err(|e| CaptureError::Backend(format!("Accessibility bridge failed: {e}")))?;
-    Ok(())
+        let class_obj = env.new_local_ref(class.as_obj())?;
+        let class = JClass::from(class_obj);
+
+        env.call_static_method(class, method, signature, args)
+            .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))?;
 }
 
 pub fn inject_input(_: &CaptureTarget, event: &RemoteInputEvent) -> Result<(), CaptureError> {
