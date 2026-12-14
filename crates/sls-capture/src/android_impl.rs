@@ -55,6 +55,9 @@ pub fn capture_frame(_target: &CaptureTarget) -> Result<CapturedFrame, CaptureEr
 /// Android does not permit arbitrary remote touch injection for ordinary apps.
 /// This remains a safe no-op; screen viewing works without Accessibility access.
 pub fn inject_input(_target: &CaptureTarget, event: &RemoteInputEvent) -> Result<(), CaptureError> {
-    debug!(?event, "Remote input received; Android touch injection is not enabled");
+    debug!(
+        ?event,
+        "Remote input received; Android touch injection is not enabled"
+    );
     Ok(())
 }
