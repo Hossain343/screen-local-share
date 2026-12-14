@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Screen Local Share</string>
+    <string name="remote_input_accessibility_description">Allows a paired Screen Local Share Receiver to send touch gestures to this device while a sharing session is active. The service does not read screen content.</string>
+</resources>
