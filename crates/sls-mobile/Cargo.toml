@@ -11,6 +11,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 sls-protocol.workspace = true
 sls-ui.workspace = true
+sls-capture.workspace = true
 eframe.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

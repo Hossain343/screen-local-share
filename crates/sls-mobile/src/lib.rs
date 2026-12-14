@@ -3,8 +3,7 @@ use sls_ui::{OrientationCallback, ScreenLocalShareApp};
 use std::sync::{Arc, OnceLock};
 
 /// Optional C callback registered by the iOS Swift/ObjC host to rotate the
-/// device screen when the user taps the Portrait / Landscape (عمودی / افقی) toggle.
-/// `is_landscape`: `0` = Portrait, `1` = Landscape.
+/// device screen when the user taps the Portrait / Landscape toggle.
 pub type IosOrientationFn = extern "C" fn(is_landscape: i32);
 
 static IOS_ORIENTATION_CB: OnceLock<IosOrientationFn> = OnceLock::new();
@@ -38,6 +37,28 @@ pub extern "C" fn sls_ios_main() {
     );
 }
 
+/// JNI callback called by MainActivity after the Android MediaProjection
+/// service converts the current screen image to tightly packed RGB24.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_io_screenlocalshare_MainActivity_nativeOnFrame(
+    mut env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    data: jni::objects::JByteArray,
+    width: jni::sys::jint,
+    height: jni::sys::jint,
+) {
+    if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
+        return;
+    }
+
+    let Ok(rgb) = env.convert_byte_array(&data) else {
+        return;
+    };
+
+    sls_capture::android_set_frame(width as u16, height as u16, rgb);
+}
+
 /// Android `GameActivity` entry point (`libsls_mobile.so`).
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -48,8 +69,6 @@ pub fn android_main(app: android_activity::AndroidApp) {
     let activity_ptr = app.activity_as_ptr() as usize;
 
     let orient_cb: OrientationCallback = Arc::new(move |orientation: Orientation| {
-        // Call `Activity.setRequestedOrientation(int)` via JNI:
-        // SCREEN_ORIENTATION_PORTRAIT = 1, SCREEN_ORIENTATION_LANDSCAPE = 0
         let requested = match orientation {
             Orientation::Portrait => 1i32,
             Orientation::Landscape => 0i32,
@@ -65,7 +84,6 @@ pub fn android_main(app: android_activity::AndroidApp) {
                         "(I)V",
                         &[jni::objects::JValue::Int(requested)],
                     );
-                    // Do not delete global activity ref owned by AndroidApp
                     std::mem::forget(activity);
                 }
             }

@@ -5,7 +5,10 @@ use thiserror::Error;
 #[cfg(target_os = "windows")]
 mod windows_impl;
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "android")]
+mod android_impl;
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "android")))]
 mod fallback_impl;
 
 #[derive(Debug, Error)]
@@ -53,7 +56,11 @@ pub fn list_capture_targets() -> Vec<CaptureTarget> {
     {
         windows_impl::list_capture_targets()
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    {
+        android_impl::list_capture_targets()
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "android")))]
     {
         fallback_impl::list_capture_targets()
     }
@@ -65,7 +72,11 @@ pub fn capture_frame(target: &CaptureTarget) -> Result<CapturedFrame, CaptureErr
     {
         windows_impl::capture_frame(target)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    {
+        android_impl::capture_frame(target)
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "android")))]
     {
         fallback_impl::capture_frame(target)
     }
@@ -77,8 +88,18 @@ pub fn inject_input(target: &CaptureTarget, event: &RemoteInputEvent) -> Result<
     {
         windows_impl::inject_input(target, event)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "android")]
+    {
+        android_impl::inject_input(target, event)
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "android")))]
     {
         fallback_impl::inject_input(target, event)
     }
+}
+
+/// Receives the latest RGB frame from the Android MediaProjection host.
+#[cfg(target_os = "android")]
+pub fn android_set_frame(width: u16, height: u16, rgb: Vec<u8>) {
+    android_impl::set_frame(width, height, rgb);
 }
