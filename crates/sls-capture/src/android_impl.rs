@@ -1,11 +1,15 @@
 use crate::{CaptureError, CaptureTarget, CapturedFrame};
-use jni::{objects::JValue, JavaVM};
+use jni::{
+    objects::{GlobalRef, JValue},
+    JNIEnv, JavaVM,
+};
 use sls_protocol::{MouseButton, RemoteInputEvent};
 use std::sync::{OnceLock, RwLock};
 use tracing::debug;
 
 static LATEST_FRAME: OnceLock<RwLock<Option<CapturedFrame>>> = OnceLock::new();
 static ANDROID_VM_PTR: OnceLock<usize> = OnceLock::new();
+static ACCESSIBILITY_CLASS: OnceLock<GlobalRef> = OnceLock::new();
 
 fn frame_slot() -> &'static RwLock<Option<CapturedFrame>> {
     LATEST_FRAME.get_or_init(|| RwLock::new(None))
@@ -13,6 +17,40 @@ fn frame_slot() -> &'static RwLock<Option<CapturedFrame>> {
 
 pub fn set_android_vm(vm_ptr: usize) {
     let _ = ANDROID_VM_PTR.set(vm_ptr);
+}
+
+/// Cache the app class while running on a Java-originated JNI call.
+/// FindClass on an arbitrary Rust-attached thread may use the wrong class loader.
+pub fn cache_accessibility_class(env: &mut JNIEnv) {
+    if ACCESSIBILITY_CLASS.get().is_some() {
+        return;
+    }
+
+    let class = match env.find_class("io/screenlocalshare/RemoteInputAccessibilityService") {
+        Ok(class) => class,
+        Err(error) => {
+            let _ = env.exception_clear();
+            tracing::error!(
+                ?error,
+                "Could not find RemoteInputAccessibilityService from app class loader"
+            );
+            return;
+        }
+    };
+
+    match env.new_global_ref(class) {
+        Ok(global) => {
+            let _ = ACCESSIBILITY_CLASS.set(global);
+            tracing::info!("Cached RemoteInputAccessibilityService JNI class");
+        }
+        Err(error) => {
+            let _ = env.exception_clear();
+            tracing::error!(
+                ?error,
+                "Could not create global JNI reference for accessibility service"
+            );
+        }
+    }
 }
 
 pub fn set_frame(width: u16, height: u16, rgb: Vec<u8>) {
@@ -53,13 +91,14 @@ fn call_accessibility(method: &str, signature: &str, args: &[JValue]) -> Result<
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| CaptureError::Backend(e.to_string()))?;
-    env.call_static_method(
-        "io/screenlocalshare/RemoteInputAccessibilityService",
-        method,
-        signature,
-        args,
-    )
-    .map_err(|e| CaptureError::Backend(format!("Accessibility bridge failed: {e}")))?;
+    let class = ACCESSIBILITY_CLASS.get().ok_or_else(|| {
+        CaptureError::Backend(
+            "Accessibility JNI class has not been cached yet; wait for the first screen frame"
+                .into(),
+        )
+    })?;
+    env.call_static_method(class.as_obj(), method, signature, args)
+        .map_err(|e| CaptureError::Backend(format!("Accessibility bridge failed: {e}")))?;
     Ok(())
 }
 

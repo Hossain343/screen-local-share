@@ -88,3 +88,8 @@ pub fn android_set_frame(w: u16, h: u16, rgb: Vec<u8>) {
 pub fn android_set_vm(ptr: usize) {
     android_impl::set_android_vm(ptr);
 }
+
+#[cfg(target_os = "android")]
+pub fn android_cache_accessibility_class(env: &mut jni::JNIEnv) {
+    android_impl::cache_accessibility_class(env);
+}

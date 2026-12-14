@@ -40,6 +40,9 @@ pub extern "system" fn Java_io_screenlocalshare_MainActivity_nativeOnFrame(
     if width <= 0 || height <= 0 || width > 8192 || height > 8192 {
         return;
     }
+    // This callback originates from MainActivity, so FindClass uses the app's
+    // class loader. Cache a global class reference for later Rust worker threads.
+    sls_capture::android_cache_accessibility_class(&mut env);
     if let Ok(rgb) = env.convert_byte_array(&data) {
         sls_capture::android_set_frame(width as u16, height as u16, rgb);
     }
