@@ -1,7 +1,6 @@
 use crate::{CaptureError, CaptureTarget, CapturedFrame};
-use jni::objects::{GlobalRef, JClass, JValue};
 use jni::{
-    objects::{GlobalRef, JValue},
+    objects::{GlobalRef, JClass, JValue},
     JNIEnv, JavaVM,
 };
 use sls_protocol::{MouseButton, RemoteInputEvent};
@@ -81,22 +80,41 @@ pub fn capture_frame(_: &CaptureTarget) -> Result<CapturedFrame, CaptureError> {
         })
 }
 
-fn call_accessibility(method: &str, signature: &str, args: &[JValue]) -> Result<(), CaptureError> {
+fn call_accessibility(
+    method: &str,
+    signature: &str,
+    args: &[JValue],
+) -> Result<(), CaptureError> {
     let ptr = *ANDROID_VM_PTR
         .get()
         .ok_or_else(|| CaptureError::Backend("Android JNI is not initialized".into()))?;
+
     let vm = unsafe {
         JavaVM::from_raw(ptr as *mut jni::sys::JavaVM)
             .map_err(|e| CaptureError::Backend(e.to_string()))?
     };
+
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| CaptureError::Backend(e.to_string()))?;
-    let class_obj = env.new_local_ref(class.as_obj())?;
+
+    let global_class = ACCESSIBILITY_CLASS
+        .get()
+        .ok_or_else(|| {
+            CaptureError::Backend(
+                "Accessibility class has not been cached yet".into()
+            )
+        })?;
+
+    let class_obj = env
+        .new_local_ref(global_class.as_obj())
+        .map_err(|e| CaptureError::Backend(e.to_string()))?;
+
     let class = JClass::from(class_obj);
 
     env.call_static_method(class, method, signature, args)
-        .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))?;
+        .map(|_| ())
+        .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))
 }
 
 pub fn inject_input(_: &CaptureTarget, event: &RemoteInputEvent) -> Result<(), CaptureError> {
