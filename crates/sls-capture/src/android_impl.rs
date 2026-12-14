@@ -1,5 +1,5 @@
-use jni::objects::{GlobalRef, JClass, JValue};
 use crate::{CaptureError, CaptureTarget, CapturedFrame};
+use jni::objects::{GlobalRef, JClass, JValue};
 use jni::{
     objects::{GlobalRef, JValue},
     JNIEnv, JavaVM,
@@ -92,11 +92,11 @@ fn call_accessibility(method: &str, signature: &str, args: &[JValue]) -> Result<
     let mut env = vm
         .attach_current_thread()
         .map_err(|e| CaptureError::Backend(e.to_string()))?;
-        let class_obj = env.new_local_ref(class.as_obj())?;
-        let class = JClass::from(class_obj);
+    let class_obj = env.new_local_ref(class.as_obj())?;
+    let class = JClass::from(class_obj);
 
-        env.call_static_method(class, method, signature, args)
-            .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))?;
+    env.call_static_method(class, method, signature, args)
+        .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))?;
 }
 
 pub fn inject_input(_: &CaptureTarget, event: &RemoteInputEvent) -> Result<(), CaptureError> {
