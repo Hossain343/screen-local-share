@@ -80,11 +80,7 @@ pub fn capture_frame(_: &CaptureTarget) -> Result<CapturedFrame, CaptureError> {
         })
 }
 
-fn call_accessibility(
-    method: &str,
-    signature: &str,
-    args: &[JValue],
-) -> Result<(), CaptureError> {
+fn call_accessibility(method: &str, signature: &str, args: &[JValue]) -> Result<(), CaptureError> {
     let ptr = *ANDROID_VM_PTR
         .get()
         .ok_or_else(|| CaptureError::Backend("Android JNI is not initialized".into()))?;
@@ -98,13 +94,9 @@ fn call_accessibility(
         .attach_current_thread()
         .map_err(|e| CaptureError::Backend(e.to_string()))?;
 
-    let global_class = ACCESSIBILITY_CLASS
-        .get()
-        .ok_or_else(|| {
-            CaptureError::Backend(
-                "Accessibility class has not been cached yet".into()
-            )
-        })?;
+    let global_class = ACCESSIBILITY_CLASS.get().ok_or_else(|| {
+        CaptureError::Backend("Accessibility class has not been cached yet".into())
+    })?;
 
     let class_obj = env
         .new_local_ref(global_class.as_obj())
@@ -114,7 +106,7 @@ fn call_accessibility(
 
     env.call_static_method(class, method, signature, args)
         .map(|_| ())
-        .map_err(|e| CaptureError::Other(format!("JNI call failed: {e}")))
+        .map_err(|e| CaptureError::Backend(format!("JNI call failed: {e}")))
 }
 
 pub fn inject_input(_: &CaptureTarget, event: &RemoteInputEvent) -> Result<(), CaptureError> {
